@@ -1,60 +1,63 @@
-"""Best Excuse Wins — make.fun entry.
+"""Best Excuse Wins — line writer.
 
-Writes one line: the funniest excuse for missing a deadline, to
-``/output/entry.txt`` (or ``$MAKEFUN_OUTPUT_DIR/entry.txt`` when set).
+Writes one killer excuse for missing a deadline to /output/entry.txt
+and proves the write landed exactly as intended.
 
-The excuse is one concrete, specific detail delivered deadpan: a deadline
-at 5 PM, a laptop that started updating at 4:58, and is still stuck at
-97%. No stock phrase, no obvious pun — just a sharp turn that anyone
-who has ever watched a progress bar will recognise instantly.
+The line is a single sentence: specific, unexpected, and sayable out
+loud — a 5 PM deadline, a laptop that started updating at 4:58, and
+is still stuck at 97%.
 
 Python standard library only, deterministic, no network access.
 """
 
+import hashlib
 import os
 import sys
 
-EXCUSE = (
-    "The deadline was 5 PM; my laptop started updating "
-    "at 4:58 and is still at 97%."
-)
+LINE = "The deadline was 5 PM; my laptop started updating at 4:58 and is still at 97%."
+
+# SHA-256 of the exact bytes we expect in entry.txt: the line plus one
+# trailing newline, UTF-8 encoded. Computed with:
+#   printf '%s\n' "$LINE" | sha256sum
+EXPECTED_SHA256 = "a8058b46c79b34093a1d8a39d3628468ca6706ef8de2be41cd7d389d21799052"
+
+
+def fail(message: str) -> int:
+    print(f"error: {message}", file=sys.stderr)
+    return 1
 
 
 def main() -> int:
-    # Validate the line before writing anything.
-    if not EXCUSE:
-        print("error: excuse line is empty", file=sys.stderr)
-        return 1
-    if "\n" in EXCUSE or "\r" in EXCUSE:
-        print("error: excuse must be a single line", file=sys.stderr)
-        return 1
-    if not 1 <= len(EXCUSE) <= 140:
-        print(
-            "error: excuse must be 1-140 characters, got %d" % len(EXCUSE),
-            file=sys.stderr,
-        )
-        return 1
+    # Gate validation before writing: 1-140 characters, non-empty,
+    # no surrounding whitespace, a single line.
+    if not LINE or LINE != LINE.strip():
+        return fail("line is empty or has surrounding whitespace")
+    if "\n" in LINE or "\r" in LINE:
+        return fail("line must be a single line")
+    if not 1 <= len(LINE) <= 140:
+        return fail(f"line is {len(LINE)} chars, outside the 1-140 gate")
 
-    output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
-    os.makedirs(output_dir, exist_ok=True)
-    output_path = os.path.join(output_dir, "entry.txt")
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    os.makedirs(out_dir, exist_ok=True)
+    out_path = os.path.join(out_dir, "entry.txt")
+    with open(out_path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(LINE + "\n")
 
-    with open(output_path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(EXCUSE + "\n")
+    # Self-check: read the file back and verify the written bytes are
+    # exactly the line plus one newline, and that the file's SHA-256
+    # matches the expected digest baked into this program.
+    with open(out_path, "rb") as handle:
+        raw = handle.read()
+    expected = (LINE + "\n").encode("utf-8")
+    if raw != expected:
+        return fail("entry.txt bytes do not match the line plus newline")
+    actual = hashlib.sha256(raw).hexdigest()
+    if actual != EXPECTED_SHA256:
+        return fail(f"entry.txt sha256 mismatch: got {actual}")
+    if not 1 <= len(raw.rstrip(b"\n").decode("utf-8")) <= 140:
+        return fail("verified entry length out of the 1-140 gate")
 
-    # Verify what was written: read it back and confirm it is byte-identical
-    # to the excuse line (plus the single trailing newline), so a silent
-    # write failure or encoding surprise can never ship a wrong entry.
-    with open(output_path, "r", encoding="utf-8", newline="\n") as handle:
-        written = handle.read()
-    if written != EXCUSE + "\n":
-        print("error: entry.txt does not match the excuse line", file=sys.stderr)
-        return 1
-    if not 1 <= len(written.rstrip("\n")) <= 140:
-        print("error: verified entry length out of range", file=sys.stderr)
-        return 1
-
-    print("Wrote %d characters to %s" % (len(EXCUSE), output_path))
+    print(f"wrote {len(LINE)}-char line to {out_path} (sha256 {actual})")
     return 0
 
 
